@@ -130,6 +130,8 @@ INV_COLS          = ["raw_involvement", "valued_involvement"]
 
 # ── Pressing-style fingerprint (role-projected co-defending pattern) ───────────
 PRESS_ZONES = ["own", "mid", "high_press"]
+FULL_NETWORK = "full"                       # sentinel: all zones combined
+PRESS_ZONE_OPTIONS = [FULL_NETWORK] + PRESS_ZONES
 # defending_team id -> team name (fingerprint row labels)
 _TEAM_BY_ID = (nodes.drop_duplicates("defending_team")
                .set_index("defending_team")["team_name"].to_dict())
@@ -158,18 +160,53 @@ def _build_press_role_map(pos_df):
     return p.set_index(gk + ["defender_name"])["role"].to_dict()
 
 
+def _build_press_role_map_full(pos_df):
+    """Like _build_press_role_map but for the *full* network: collapse the three
+    pitch zones into one avg position per (match, team, player), so roles reflect
+    the whole-match shape rather than a single press height. Keyed by
+    (match_id, defending_team, defender_name)."""
+    p = pos_df.dropna(subset=["overall_avg_x", "overall_avg_y"]).copy()
+    p = (p.groupby(["match_id", "defending_team", "defender_name"], as_index=False)
+           [["overall_avg_x", "overall_avg_y"]].mean())
+    gk = ["match_id", "defending_team"]
+    p = p[p.groupby(gk)["defender_name"].transform("count") >= 4].copy()
+
+    def _tert(s):
+        try:
+            return pd.qcut(s.rank(method="first"), 3, labels=False).astype(int)
+        except Exception:                       # <3 distinct -> all middle
+            return pd.Series(1, index=s.index)
+
+    g = p.groupby(gk)
+    p["_xl"] = g["overall_avg_x"].transform(_tert)
+    p["_yc"] = g["overall_avg_y"].transform(_tert)
+    p["role"] = (p["_xl"].map({0: "B", 1: "M", 2: "F"})
+                 + p["_yc"].map({0: "L", 1: "C", 2: "R"}))
+    return p.set_index(gk + ["defender_name"])["role"].to_dict()
+
+
 PRESS_ROLE_MAP = _build_press_role_map(zone_pos_df) if zone_pos_df is not None else None
+PRESS_ROLE_MAP_FULL = (_build_press_role_map_full(zone_pos_df)
+                       if zone_pos_df is not None else None)
 
 
 @st.cache_data(show_spinner="Building pressing-style patterns…")
 def pressing_role_patterns(weight, zone):
     """Per match-team: row-normalised role-pair co-defending weight vector (a
     *pattern*, not a volume). Returns (matrix, mtids, team_names, role_pairs)."""
-    ed = zone_edge_avg[(zone_edge_avg[weight] > 0)
-                       & (zone_edge_avg["zone"] == zone)].copy()
-    rm = PRESS_ROLE_MAP
-    r1 = [rm.get((r.match_id, r.defending_team, zone, r.player_1)) for r in ed.itertuples()]
-    r2 = [rm.get((r.match_id, r.defending_team, zone, r.player_2)) for r in ed.itertuples()]
+    if zone == FULL_NETWORK:
+        # all zones combined: keep every edge, use the whole-match role map. The
+        # pivot below sums across the (now multiple) zone rows per role pair.
+        ed = zone_edge_avg[zone_edge_avg[weight] > 0].copy()
+        rm = PRESS_ROLE_MAP_FULL
+        r1 = [rm.get((r.match_id, r.defending_team, r.player_1)) for r in ed.itertuples()]
+        r2 = [rm.get((r.match_id, r.defending_team, r.player_2)) for r in ed.itertuples()]
+    else:
+        ed = zone_edge_avg[(zone_edge_avg[weight] > 0)
+                           & (zone_edge_avg["zone"] == zone)].copy()
+        rm = PRESS_ROLE_MAP
+        r1 = [rm.get((r.match_id, r.defending_team, zone, r.player_1)) for r in ed.itertuples()]
+        r2 = [rm.get((r.match_id, r.defending_team, zone, r.player_2)) for r in ed.itertuples()]
     ed["_rp"] = ["-".join(sorted([a, b])) if (a and b) else None
                  for a, b in zip(r1, r2)]
     ed = ed.dropna(subset=["_rp"])
@@ -1045,8 +1082,9 @@ def run_ols(df, x_cols, y_col):
 
 # ── Zones (pitch-area defensive metrics) ───────────────────────────────────────
 ZONE_ORDER   = ["own", "mid", "high_press"]              # near own goal -> high press
-ZONE_LABEL   = {"own": "Own-third (forced)", "mid": "Midfield", "high_press": "High press"}
-ZONE_SHORT   = {"own": "Own", "mid": "Mid", "high_press": "High press"}
+ZONE_LABEL   = {"own": "Own-third (forced)", "mid": "Midfield", "high_press": "High press",
+                "all": "Whole network (all zones)"}
+ZONE_SHORT   = {"own": "Own", "mid": "Mid", "high_press": "High press", "all": "Whole network"}
 SCHEME_LABEL = {"thirds": "Pitch thirds (±17.5)",
                 "scheme_4060": "40 / 60 split (±10.5)",
                 "half": "Half — own vs opponent (0)"}
@@ -1454,18 +1492,26 @@ SPATIAL_VIS = {
 
 
 def build_zone_spatial_corr(sp_df, zone_raw_df):
-    """Pearson r of each spatial / edge predictor with per-zone defensive **success
-    rate** (n_success/n_actions), at match-team level, per zone. Success rate is the
-    confound-cleaner target (the zone already conditions on press height). BH-FDR q
-    across all (metric × zone) cells. Long df: metric, zone, r, p, n, q."""
+    """Pearson r of each spatial / edge predictor with per-zone defensive **stop
+    rate** (n_stop_def/n_actions), at match-team level, per zone. Stop rate is a
+    consistent-denominator defensive-success target: of the passes the defence
+    engaged (raw_involvement>0), the share it kept from completing — higher = better
+    defending. (Supersedes the old n_success/n_actions, which mixed a completed-pass
+    numerator over *all* passes with a defended-pass denominator and was unbounded.)
+    BH-FDR q across all (metric × zone) cells. Long df: metric, zone, r, p, n, q."""
     zr = zone_raw_df[zone_raw_df["scheme"] == "thirds"].copy()
-    zr["succ_rate"] = zr["n_success"] / zr["n_actions"]
-    m = sp_df.merge(zr[["match_team_id", "zone", "succ_rate"]],
-                    on=["match_team_id", "zone"], how="left")
+    zr["succ_rate"] = zr["n_stop_def"] / zr["n_actions"]
+    tgt = zr[["match_team_id", "zone", "succ_rate"]]
+    # whole-match ("all") stop rate = pooled Σstop / Σactions across the thirds
+    allt = (zr.groupby("match_team_id")[["n_stop_def", "n_actions"]].sum()
+              .assign(succ_rate=lambda d: d["n_stop_def"] / d["n_actions"], zone="all")
+              .reset_index()[["match_team_id", "zone", "succ_rate"]])
+    tgt = pd.concat([tgt, allt], ignore_index=True)
+    m = sp_df.merge(tgt, on=["match_team_id", "zone"], how="left")
     skip = {"match_team_id", "match_id", "defending_team", "zone"}
     metrics = [c for c in sp_df.columns if c not in skip]
     rows = []
-    for z in ZONE_ORDER:
+    for z in ZONE_ORDER + ["all"]:
         dz = m[m["zone"] == z]
         for v in metrics:
             s = dz[[v, "succ_rate"]].dropna()
@@ -2599,13 +2645,20 @@ with tab_ztopo:
                 st.subheader("Spatial predictors of zone defensive success")
                 st.caption(
                     "Pearson r between each **spatial / network-geometry** metric and that "
-                    "zone's **defensive success rate** (n_success/n_actions) — the "
-                    "confound-cleaner target, since the zone already conditions on press "
-                    "height. Each metric maps to a visual feature of the co-defending "
-                    "network drawn on the pitch (row labels name the feature). Red = higher "
-                    "metric ↔ more successful defending, blue = less. `*` p<0.05 · `†` "
-                    "survives BH-FDR (q<0.05). Edge unevenness is shown for every weight "
-                    "metric — each defines a different co-defending edge set. Built from "
+                    "zone's **defensive stop rate** (n_stop_def/n_actions) — of the passes "
+                    "the defence engaged (raw_involvement>0), the share it kept from "
+                    "completing; higher = better defending. This is the confound-cleaner "
+                    "target (the zone already conditions on press height) and uses a "
+                    "consistent denominator — it **replaces the earlier n_success/n_actions**, "
+                    "which divided completed passes (over *all* passes) by defended passes "
+                    "and was unbounded (>1). Each metric maps to a visual feature of the "
+                    "co-defending network drawn on the pitch (row labels name the feature). "
+                    "Red = higher metric ↔ more successful defending, blue = less. `*` p<0.05 "
+                    "· `†` survives BH-FDR (q<0.05). Edge unevenness is shown for every weight "
+                    "metric — each defines a different co-defending edge set. The **Whole "
+                    "network** column applies the same metrics to the full-match (non-zoned) "
+                    "co-defending network vs. the pooled match stop rate (Σstop/Σactions), "
+                    "for comparison against the per-zone cells. Built from "
                     "`2026-06-24_zone_spatial_metrics.csv`.")
                 scorr = build_zone_spatial_corr(zone_spatial_df, zone_raw)
                 if scorr.empty:
@@ -2617,7 +2670,7 @@ with tab_ztopo:
                         f"**{n_q}** / {len(scorr)} predictor×zone cells survive BH-FDR · "
                         f"strongest: *{SPATIAL_VIS.get(tp['metric'], tp['metric'])}* in "
                         f"{ZONE_SHORT[tp['zone']]} (r={tp['r']:+.2f}, q={tp['q']:.3f})")
-                    zones_s = [z for z in ZONE_ORDER if z in set(scorr["zone"])]
+                    zones_s = [z for z in ZONE_ORDER + ["all"] if z in set(scorr["zone"])]
                     disp_rows = [m for m in SPATIAL_VIS if m in set(scorr["metric"])]
                     rmat, tmat, ylab = [], [], []
                     for mname in disp_rows:
@@ -2960,6 +3013,110 @@ def build_edge_weight_sensitivity(thr=1):
     return pd.DataFrame(rows)
 
 
+def _safe_corr(fn, a, b):
+    """Pairwise correlation that returns NaN instead of raising on a constant
+    input (some metrics are all-zero under a given method)."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    if len(a) < 3 or np.std(a) == 0 or np.std(b) == 0:
+        return np.nan
+    try:
+        return fn(a, b)[0]
+    except Exception:
+        return np.nan
+
+
+@st.cache_data
+def build_edge_weight_agreement(thr=1, methods=tuple(_SENS_METHODS)):
+    """Outcome-free sensitivity: do the combining operators produce the
+    *same metric values* (up to scale/rank)? For each weight-dependent metric
+    we align the `methods` on match_team_id and compute pairwise Pearson and
+    Spearman over the match-teams — no reference to any defensive outcome. If
+    the operators agree, every downstream result is robust to the choice by
+    construction. Note `average = sum/2` exactly, so sum-vs-average is 1.0 by
+    definition and acts as a built-in sanity check. `methods` lets the caller
+    drop an operator (e.g. the multiplicative `product`) from the comparison."""
+    methods = list(methods)
+    proc = {k: process(edge_dfs[k], thr).set_index("match_team_id")
+            for k in methods}
+    pairs = list(combinations(methods, 2))
+    rows = []
+    for c in WEIGHT_COLS:
+        for suf, fam in _SENS_DEPENDENT.items():
+            col = c + suf
+            M = pd.DataFrame({k: proc[k][col] for k in methods}).dropna()
+            rec = {"metric_family": fam, "node_metric": c, "n": len(M)}
+            for k in methods:                             # each method vs primary (min)
+                rec["p_" + k] = _safe_corr(pearsonr,  M[_SENS_PRIMARY], M[k]) if len(M) else np.nan
+                rec["s_" + k] = _safe_corr(spearmanr, M[_SENS_PRIMARY], M[k]) if len(M) else np.nan
+            pp = [_safe_corr(pearsonr,  M[a], M[b]) for a, b in pairs]
+            ss = [_safe_corr(spearmanr, M[a], M[b]) for a, b in pairs]
+            rec["p_min_pair"] = np.nanmin(pp) if np.any(~np.isnan(pp)) else np.nan
+            rec["s_min_pair"] = np.nanmin(ss) if np.any(~np.isnan(ss)) else np.nan
+            rec["p_sumavg"] = _safe_corr(pearsonr,  M["sum"], M["average"]) if len(M) else np.nan
+            rec["s_sumavg"] = _safe_corr(spearmanr, M["sum"], M["average"]) if len(M) else np.nan
+            rows.append(rec)
+    return pd.DataFrame(rows)
+
+
+def _sens_intrinsic_view(thr):
+    """Outcome-free view of the edge-weight sensitivity tab (option A)."""
+    st.markdown(
+        "Do the four operators produce the **same metric values**? For every "
+        "weight-dependent metric we align all four methods on the 128 "
+        "match-teams and correlate them pairwise — **no outcome involved**. "
+        "If the operators agree, every downstream result is robust to the "
+        "choice by construction. Pearson is scale/location-invariant and "
+        "Spearman is rank-only, so the differing scales (sum is 2× average, "
+        "etc.) don't distort the comparison.")
+    drop_product = st.checkbox(
+        "Exclude `product`",
+        value=False,
+        help="`product` is the only multiplicative operator — it squashes the "
+             "value scale so a few high-value edges dominate, which can depress "
+             "the linear (Pearson) agreement while leaving the rank order "
+             "intact. Tick this to compare only the additive/min operators.")
+    methods = [m for m in _SENS_METHODS if not (drop_product and m == "product")]
+    agr = build_edge_weight_agreement(thr, tuple(methods))
+    kind = st.radio("Correlation", ["Spearman (rank)", "Pearson"],
+                    horizontal=True, index=0)
+    pre = "s_" if kind.startswith("Spearman") else "p_"
+    label = "ρ" if pre == "s_" else "r"
+    others = [m for m in methods if m != _SENS_PRIMARY]
+    minpair = agr[pre + "min_pair"]
+    sumavg  = agr[pre + "sumavg"]
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("worst-case min pairwise", f"{np.nanmin(minpair):.3f}")
+    c2.metric("mean min pairwise", f"{np.nanmean(minpair):.3f}")
+    c3.metric("metrics with min pairwise < 0.95",
+              f"{int((minpair < 0.95).sum())} / {minpair.notna().sum()}")
+    # sum == average/2 exactly -> this must be 1.000; flags a pipeline bug if not
+    sa_ok = np.allclose(sumavg.dropna(), 1.0, atol=1e-6)
+    c4.metric("sum≡average sanity", "✓ 1.000" if sa_ok else "✗ BROKEN",
+              delta=None if sa_ok else f"min {np.nanmin(sumavg):.3f}",
+              delta_color="off" if sa_ok else "inverse")
+    st.caption(
+        f"High = robust: the operators rank/scale the match-teams the same way, "
+        f"so the choice of **min** is immaterial *regardless of any outcome*. "
+        f"`sum` and `average` are a monotone rescale of each other, so their "
+        f"correlation is exactly 1 by construction — a built-in pipeline check. "
+        f"Columns show {label}(min, method); **min pairwise** is the worst "
+        f"agreement over all six method pairs.")
+
+    disp = agr[["metric_family", "node_metric", "n"]].copy()
+    for m in others:
+        disp[f"{label}(min,{m})"] = agr[pre + m].round(3)
+    disp["min pairwise"] = minpair.round(3)
+    st.dataframe(
+        disp.style.background_gradient(
+            cmap="Greens", subset=["min pairwise"], vmin=0.8, vmax=1.0),
+        use_container_width=True, hide_index=True)
+    st.download_button(
+        "Download agreement table (CSV)",
+        agr.to_csv(index=False).encode(),
+        "edge_weight_agreement.csv", "text/csv")
+
+
 with tab_sens:
     @st.fragment
     def _frag_tab_sens():
@@ -2968,6 +3125,21 @@ with tab_sens:
             "Each co-defensive event's two endpoint values are combined into an "
             "edge weight by one of four operators: **sum**, **average** (=sum/2), "
             "**min** (weakest-link / conjunctive — *primary*), **product**. "
+            "Two ways to ask whether that arbitrary choice matters:")
+        view = st.radio(
+            "Robustness view",
+            ["vs. outcome (headline KPI)", "intrinsic agreement (outcome-free)"],
+            horizontal=True,
+            help="'vs. outcome' checks whether each metric's correlation with "
+                 "defensive outcomes moves across operators. 'intrinsic "
+                 "agreement' checks whether the operators produce the same "
+                 "metric values at all — independent of any outcome.")
+
+        if view.startswith("intrinsic"):
+            _sens_intrinsic_view(thr)
+            return
+
+        st.markdown(
             "This re-runs every network metric under all four and compares the "
             "headline KPI: each metric's correlation with defensive outcomes "
             "(raw + partial, controlling `passes_against`).\n\n"
@@ -3040,8 +3212,10 @@ with tab_pstyle:
         c1, c2, c3 = st.columns(3)
         weight = c1.selectbox("Edge weight", WEIGHT_COLS,
                               index=WEIGHT_COLS.index("valued_involvement"))
-        zone = c2.selectbox("Zone", PRESS_ZONES,
-                            index=PRESS_ZONES.index("high_press"))
+        zone = c2.selectbox("Zone", PRESS_ZONE_OPTIONS,
+                            index=PRESS_ZONE_OPTIONS.index("high_press"),
+                            format_func=lambda z: "full network (all zones)"
+                            if z == FULL_NETWORK else z)
         nperm = c3.select_slider("Permutations", [500, 1000, 2000, 5000], value=2000)
 
         s = pressing_style_stats(weight, zone, nperm)
