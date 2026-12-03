@@ -2,10 +2,11 @@ import pandas as pd
 import numpy as np
 import defensive_network
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
 
 # 1. settings
-FOLDER = "involvement/10/"
+RADIUS = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 # MATCH_FILTER = "fifa-men-s-world-cup-2022-1-st-senegal-netherlands"
 OUTPUT_FILE = "2026-04-24_player_positionstest.csv"
@@ -152,7 +153,7 @@ def build_player_summary_for_match(df_match):
 
 # 5. all matches
 def main():
-    files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+    files = ir.list_involvement_files()
 
     all_player_summaries = []
 
@@ -164,11 +165,9 @@ def main():
 
         if not file_name.endswith(".parquet"):
             continue
-
-        full_path = FOLDER + file_name
         print(f"Processing: {file_name}")
 
-        df_match = defensive_network.parse.drive.download_parquet_from_drive(full_path)
+        df_match = ir.load_involvement_file(file_name, RADIUS)
         player_summary = build_player_summary_for_match(df_match)
         all_player_summaries.append(player_summary)
 
@@ -177,9 +176,9 @@ def main():
         ["match_id", "defending_team", "defender_id"]
     ).reset_index(drop=True)
 
-    final_df.to_csv(OUTPUT_FILE, index=False)
+    final_df.to_csv(ir.radius_path(OUTPUT_FILE, RADIUS), index=False)
 
-    print(f"\nDone. Saved to: {OUTPUT_FILE}")
+    print(f"\nDone. Saved to: {ir.radius_path(OUTPUT_FILE, RADIUS)}")
     print(final_df.head())
 
 

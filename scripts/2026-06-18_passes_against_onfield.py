@@ -43,20 +43,21 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
-FOLDER       = "involvement/10/"
+RADIUS       = ir.LEGACY_RADIUS  # pass counts do not depend on the radius (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 HERE         = os.path.dirname(__file__)
 OUTPUT_FILE  = os.path.join(HERE, "2026-06-18_passes_against_onfield.csv")
 
-files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files = ir.list_involvement_files()
 all_rows = []
 
 for f in files:
     if MATCH_FILTER not in f["name"] or not f["name"].endswith(".parquet"):
         continue
 
-    df = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + f["name"])
+    df = ir.load_involvement_file(f["name"], RADIUS)
 
     # Same pass universe as the m2 edge builder: complete / blocked / defended.
     df = df[df["possessionEvents.passOutcomeType"].isin(["C", "B", "D"])].copy()

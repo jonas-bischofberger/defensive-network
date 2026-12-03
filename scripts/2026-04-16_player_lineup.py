@@ -1,14 +1,15 @@
 import ast
 import pandas as pd
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
-FOLDER = "involvement/10/"
+RADIUS = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 # MATCH_FILTER = "fifa-men-s-world-cup-2022-2-st-england-united-states"
-player_info_df = pd.read_csv("2026-04-29-player_level_metrics_self_inv.csv")
+player_info_df = pd.read_csv(ir.radius_input("2026-04-29-player_level_metrics_self_inv.csv", RADIUS))
 player_info_df["starter"] = 0  # 默认都是0
 
-files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files = ir.list_involvement_files()
 
 for f in files:
 
@@ -19,7 +20,7 @@ for f in files:
     if not file_name.endswith(".parquet"):
         continue
 
-    df_match = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + file_name)
+    df_match = ir.load_involvement_file(file_name, RADIUS)
     match_id = int(df_match["match_id"].iloc[0])
 
     # 提取首发 player_id
@@ -39,6 +40,6 @@ for f in files:
     )
 
 # player_info_df.to_csv("2026-04-16_player_info_with_starter.csv", index=False)
-player_info_df.to_csv("2026-04-29-player_level_metrics_full.csv", index=False)
+player_info_df.to_csv(ir.radius_path("2026-04-29-player_level_metrics_full.csv", RADIUS), index=False)
 print("Saved")
 

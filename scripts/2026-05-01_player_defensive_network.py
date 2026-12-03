@@ -1,21 +1,22 @@
 import sys, os, pandas as pd
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
-FOLDER = "involvement/10/"
+RADIUS = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 METRICS = ["raw_involvement", "valued_involvement", "raw_fault", "valued_fault", "raw_contribution",
            "valued_contribution"]
-OUTPUT = "scripts/2026-05-01_player_defensive_network_edges.csv"
+OUTPUT = ir.radius_path("scripts/2026-05-01_player_defensive_network_edges.csv", RADIUS)
 
-files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files = ir.list_involvement_files()
 all_rows = []
 
 for f in files:
     if MATCH_FILTER not in f["name"] or not f["name"].endswith(".parquet"):
         continue
 
-    df = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + f["name"])
+    df = ir.load_involvement_file(f["name"], RADIUS)
     df["receiver_name"] = df["receiverPlayerName"].fillna(df["expected_receiver_name"])
     match_id= int(df["match_id"].iloc[0])
     match_name = f["name"].replace(".parquet", "")

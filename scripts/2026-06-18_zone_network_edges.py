@@ -24,8 +24,9 @@ from itertools import combinations
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
-FOLDER = "involvement/10/"
+RADIUS = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 HERE = os.path.dirname(__file__)
 
@@ -49,7 +50,7 @@ METHODS = {
 
 EDGE_KEYS = ["match_id", "match_name", "defending_team", "zone", "player_1", "player_2"]
 
-files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files = ir.list_involvement_files()
 parquet_files = [
     f for f in files
     if MATCH_FILTER in f["name"] and f["name"].endswith(".parquet")
@@ -62,7 +63,7 @@ for method_name, agg_fn in METHODS.items():
 
     for f in parquet_files:
         print(f"  {f['name']}")
-        df = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + f["name"])
+        df = ir.load_involvement_file(f["name"], RADIUS)
         df = df[df["possessionEvents.passOutcomeType"].isin(["C", "B", "D"])].copy()
         df = df.dropna(subset=["x_norm", "defending_team", "involvement_pass_id"])
         if df.empty:
@@ -139,7 +140,7 @@ for method_name, agg_fn in METHODS.items():
 
     if all_edge_tables:
         final_df = pd.concat(all_edge_tables, ignore_index=True)
-        out = os.path.join(HERE, f"2026-06-18_zone_network_edge({method_name}).csv")
+        out = ir.radius_path(os.path.join(HERE, f"2026-06-18_zone_network_edge({method_name}).csv"), RADIUS)
         final_df.to_csv(out, index=False)
         print(f"  -> Saved {out} ({len(final_df):,} rows)")
 
@@ -154,7 +155,7 @@ pos_tables = []
 
 for f in parquet_files:
     print(f"  {f['name']}")
-    df = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + f["name"])
+    df = ir.load_involvement_file(f["name"], RADIUS)
     df = df[df["possessionEvents.passOutcomeType"].isin(["C", "B", "D"])].copy()
     df = df.dropna(subset=["x_norm", "defending_team", "defender_name", "defender_x", "defender_y", "section"])
     if df.empty:
@@ -204,6 +205,6 @@ for f in parquet_files:
 
 if pos_tables:
     zone_pos_df = pd.concat(pos_tables, ignore_index=True)
-    out = os.path.join(HERE, "2026-06-18_zone_network_positions.csv")
+    out = ir.radius_path(os.path.join(HERE, "2026-06-18_zone_network_positions.csv"), RADIUS)
     zone_pos_df.to_csv(out, index=False)
     print(f"  -> Saved {out} ({len(zone_pos_df):,} rows)")

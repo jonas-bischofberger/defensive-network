@@ -15,9 +15,10 @@ import numpy as np
 import pandas as pd
 
 import defensive_network.parse.drive as drive
+import defensive_network.models.involvement_radius as ir
 
 HERE = os.path.dirname(__file__)
-FOLDER = "involvement/10/"
+RADIUS = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 
 # the three matches that carry extra-time data in this dataset
 ET_FILES = [
@@ -146,18 +147,18 @@ def patch_csv(path, new_rows, et_ids):
 
 def main():
     print("Downloading ET matches...", flush=True)
-    dfs = {f: drive.download_parquet_from_drive(FOLDER + f) for f in ET_FILES}
+    dfs = {f: ir.load_involvement_file(f, RADIUS) for f in ET_FILES}
     et_ids = sorted({int(d["match_id"].iloc[0]) for d in dfs.values()})
     print("ET match_ids:", et_ids, flush=True)
 
     print("Regenerating edges...", flush=True)
     edges = regen_edges(dfs)
     for method, rows in edges.items():
-        patch_csv(os.path.join(HERE, f"2026-06-18_zone_network_edge({method}).csv"), rows, et_ids)
+        patch_csv(ir.radius_path(os.path.join(HERE, f"2026-06-18_zone_network_edge({method}).csv"), RADIUS), rows, et_ids)
 
     print("Regenerating positions...", flush=True)
     pos = regen_positions(dfs)
-    patch_csv(os.path.join(HERE, "2026-06-18_zone_network_positions.csv"), pos, et_ids)
+    patch_csv(ir.radius_path(os.path.join(HERE, "2026-06-18_zone_network_positions.csv"), RADIUS), pos, et_ids)
     print("Done.", flush=True)
 
 

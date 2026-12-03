@@ -3,8 +3,9 @@ import numpy as np
 import pandas as pd
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
-FOLDER       = "involvement/10/"
+RADIUS       = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 METRICS      = ["raw_involvement", "valued_involvement", "raw_fault", "valued_fault",
                 "raw_contribution", "valued_contribution"]
@@ -24,14 +25,14 @@ pl = pd.read_csv(os.path.join(HERE, "2026-04-29-player_level_metrics.csv"))
 starter_lookup = pl.set_index(["match_id", "defender_id"])["starter"].to_dict()
 
 # ── Main loop ──────────────────────────────────────────────────────────────────
-files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files = ir.list_involvement_files()
 all_nodes, all_edges = [], []
 
 for f in files:
     if MATCH_FILTER not in f["name"] or not f["name"].endswith(".parquet"):
         continue
 
-    df = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + f["name"])
+    df = ir.load_involvement_file(f["name"], RADIUS)
     df = df[df["possessionEvents.passOutcomeType"].isin(["C", "B", "D"])].copy()
     match_id   = int(df["match_id"].iloc[0])
     match_name = match_id_2_name.get(match_id, f["name"].replace(".parquet", ""))
@@ -115,7 +116,7 @@ for f in files:
         all_edges.append(edges)
 
 pd.concat(all_nodes, ignore_index=True).to_csv(
-    os.path.join(HERE, "2026-05-05_player_net_m1_nodes.csv"), index=False)
+    ir.radius_path(os.path.join(HERE, "2026-05-05_player_net_m1_nodes.csv"), RADIUS), index=False)
 pd.concat(all_edges, ignore_index=True).to_csv(
-    os.path.join(HERE, "2026-05-05_player_net_m1_edges.csv"), index=False)
+    ir.radius_path(os.path.join(HERE, "2026-05-05_player_net_m1_edges.csv"), RADIUS), index=False)
 print("Done")

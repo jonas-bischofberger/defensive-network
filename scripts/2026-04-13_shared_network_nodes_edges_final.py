@@ -4,6 +4,7 @@ from itertools import combinations
 import pandas as pd
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
 
 def gini_simpson(vals):
@@ -17,12 +18,12 @@ def gini_simpson(vals):
 
 
 # 1. parameters
-FOLDER = "involvement/10/"
+RADIUS = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 # MATCH_FILTER = "fifa-men-s-world-cup-2022-2-st-england-united-states"
-ROLE_VALUE_FILE = "FIFA Mens World Cup_10.csv"  # from Drive: responsibility_model/FIFA Mens World Cup_10.csv
+ROLE_VALUE_FILE = f"responsibility_model/FIFA Mens World Cup_{RADIUS}.csv"  # read directly from Drive
 OUTPUT_FILE = "2026-04-28_defensive_network_edge(sum).csv"
-player_info_df = pd.read_csv("scripts/2026-05-06_node_level_metrics_with_mins.csv")
+player_info_df = pd.read_csv(ir.radius_input("scripts/2026-05-06_node_level_metrics_with_mins.csv", RADIUS))
 
 
 metrics = ["raw_involvement", "raw_fault", "raw_contribution", "valued_involvement", "valued_contribution",
@@ -38,12 +39,12 @@ edge_keys = ["match_id", "match_name", "defending_team", "player_1", "player_2"]
 
 # 2. read role value (optional — responsibility metrics skipped if missing)
 
-role_df = pd.read_csv(ROLE_VALUE_FILE)
+role_df = defensive_network.parse.drive.download_csv_from_drive(ROLE_VALUE_FILE)
 # keep the chosen columns
 role_df = role_df[role_keys + role_value_cols].copy()
 
 # 3. for all matches
-files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files = ir.list_involvement_files()
 all_match_edge_tables = []
 all_match_self_count_tables = []
 
@@ -59,8 +60,7 @@ for f in files:
     if not file_name.endswith(".parquet"):
         continue
     print(f"Processing: {file_name}")
-    full_path = FOLDER + file_name
-    df_match = defensive_network.parse.drive.download_parquet_from_drive(full_path)
+    df_match = ir.load_involvement_file(file_name, RADIUS)
 
     # # delete passOutcomeType == "B"
     # if "possessionEvents.passOutcomeType" in df_match.columns:
@@ -146,7 +146,7 @@ for f in files:
                         player_info_df.loc[mask, f"{metric}_shared_inv_gs"] += s * v
 
 # 8.  player_info_df
-player_info_df.to_csv("scripts/2026-06-07_node_level_metrics_with_gs.csv", index=False)
+player_info_df.to_csv(ir.radius_path("scripts/2026-06-07_node_level_metrics_with_gs.csv", RADIUS), index=False)
 print("Saved")
 
 #                 else:

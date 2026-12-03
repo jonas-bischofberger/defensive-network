@@ -38,16 +38,17 @@ import matplotlib.patches as mpatches
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 import defensive_network.utility.general
 
-FOLDER = "involvement/10/"
+RADIUS = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 METRICS = ["valued_involvement", "valued_fault", "valued_contribution"]
 OUT_DIR = os.path.dirname(__file__)
-OUT_CSV = os.path.join(OUT_DIR, "2026-04-20_robustness_icc.csv")
-OUT_PLOT_ICC = os.path.join(OUT_DIR, "2026-04-20_robustness_icc.png")
-OUT_PLOT_CV = os.path.join(OUT_DIR, "2026-04-20_robustness_cv.png")
-OUT_PLOT_PROFILES = os.path.join(OUT_DIR, "2026-04-20_robustness_profiles.png")
+OUT_CSV = ir.radius_path(os.path.join(OUT_DIR, "2026-04-20_robustness_icc.csv"), RADIUS)
+OUT_PLOT_ICC = ir.radius_path(os.path.join(OUT_DIR, "2026-04-20_robustness_icc.png"), RADIUS)
+OUT_PLOT_CV = ir.radius_path(os.path.join(OUT_DIR, "2026-04-20_robustness_cv.png"), RADIUS)
+OUT_PLOT_PROFILES = ir.radius_path(os.path.join(OUT_DIR, "2026-04-20_robustness_profiles.png"), RADIUS)
 
 
 # ---------------------------------------------------------------------------
@@ -91,13 +92,13 @@ def _compute_team_network_metrics(df_team: pd.DataFrame) -> dict:
 
 def load_data() -> pd.DataFrame:
     print("Listing Drive files...")
-    files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+    files = ir.list_involvement_files()
     rows = []
     target_files = [f for f in files if MATCH_FILTER in f["name"] and f["name"].endswith(".parquet")]
     for f in defensive_network.utility.general.progress_bar(target_files, desc="Computing network metrics"):
         file_name = f["name"]
         match_name = file_name.replace(".parquet", "")
-        df_match = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + file_name)
+        df_match = ir.load_involvement_file(file_name, RADIUS)
         match_id = df_match["match_id"].iloc[0]
         for defending_team, df_team in df_match.groupby("defending_team"):
             row = {"match_id": match_id, "match_name": match_name, "defending_team": defending_team}

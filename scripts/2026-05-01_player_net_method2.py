@@ -1,8 +1,9 @@
 import sys, os, re, pandas as pd
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
-FOLDER       = "involvement/10/"
+RADIUS       = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 METRICS      = ["raw_involvement", "valued_involvement", "raw_fault", "valued_fault",
                 "raw_contribution", "valued_contribution"]
@@ -14,13 +15,13 @@ def lookup_xy(players_str, player_id):
     return (float(m.group(1)), float(m.group(2))) if m else (None, None)
 
 
-files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files = ir.list_involvement_files()
 all_edges = []
 
 for f in files:
     if MATCH_FILTER not in f["name"] or not f["name"].endswith(".parquet"):
         continue
-    df = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + f["name"])
+    df = ir.load_involvement_file(f["name"], RADIUS)
     df = df[df["possessionEvents.passOutcomeType"].isin(["C", "B", "D"])].copy()
     match_id, match_name = int(df["match_id"].iloc[0]), f["name"].replace(".parquet", "")
     print(f"Processing: {match_name}")
@@ -67,5 +68,5 @@ for f in files:
              .assign(**meta))
         all_edges.append(e)
 
-pd.concat(all_edges, ignore_index=True).to_csv(os.path.join(HERE, "2026-05-01_player_net_m2_edges.csv"), index=False)
+pd.concat(all_edges, ignore_index=True).to_csv(ir.radius_path(os.path.join(HERE, "2026-05-01_player_net_m2_edges.csv"), RADIUS), index=False)
 print("Done")

@@ -35,3 +35,17 @@ Ausgaben: `r{r}/tables/` (committet), `radius_summary.csv`. Die Kanten-CSVs unte
 Bekannt: Tabelle 3 (Pressing-Fingerabdruck) des Papers lässt sich mit keinem committeten Stand
 reproduzieren (0,618/Δ0,054 statt 0,608/Δ0,041). Bei r=1 ist T3 nicht definiert, und
 Centralization-/Gini-Spalten mit >10 % NaN fallen aus der T1/T2-Familie (`family_dropped.txt`).
+
+## Weitere radiusfähige Skripte
+
+Alle Analyse-Skripte, die früher `involvement/10/` gelesen haben, lesen jetzt `involvement_dist/`
+und nehmen den Radius aus `DN_RADIUS` (Standard 10 → Legacy-Pfade in `scripts/`, sonst
+`scripts/results/r{r}/`), z. B.
+
+```bash
+DN_RADIUS=5 uv run python scripts/2026-05-05_player_net_m1.py
+```
+
+Für die Paper-Tabellen oben werden sie nicht gebraucht. Das Responsibility-Modell pro Radius
+(Drive `responsibility_model/FIFA Mens World Cup_{r}.csv`) baut
+`scripts/2026-12-03_responsibility_model_radii.py --radii 1 3 5 7 10 15 20 25`.

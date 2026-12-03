@@ -17,9 +17,10 @@ import os
 import pandas as pd
 
 import defensive_network.parse.drive as drive
+import defensive_network.models.involvement_radius as ir
 
 HERE = os.path.dirname(__file__)
-FOLDER = "involvement/10/"
+RADIUS = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 
 # Load the fixed builder from the hyphenated script file.
@@ -30,8 +31,8 @@ pp = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pp)
 
 CONSUMED = [
-    os.path.join(HERE, "2026-05-06_node_level_metrics_with_mins.csv"),
-    os.path.join(HERE, "2026-06-07_node_level_metrics_with_gs.csv"),
+    ir.radius_path(os.path.join(HERE, "2026-05-06_node_level_metrics_with_mins.csv"), RADIUS),
+    ir.radius_path(os.path.join(HERE, "2026-06-07_node_level_metrics_with_gs.csv"), RADIUS),
 ]
 
 KEYS = ["match_id", "defending_team", "defender_id"]
@@ -49,7 +50,7 @@ def build_corrected_positions():
     # time (sections 3/4). Group-stage (rounds 1-3) and league matches never do,
     # so only knockout rounds are candidates. We still confirm sections 3/4 are
     # actually present per match rather than assuming which games went to ET.
-    files = drive.list_files_in_drive_folder(FOLDER)
+    files = ir.list_involvement_files()
     candidates = [
         f["name"] for f in files
         if MATCH_FILTER in f["name"] and f["name"].endswith(".parquet")
@@ -57,7 +58,7 @@ def build_corrected_positions():
     ]
     parts = []
     for name in sorted(candidates):
-        dfm = drive.download_parquet_from_drive(FOLDER + name)
+        dfm = ir.load_involvement_file(name, RADIUS)
         sections = set(pd.to_numeric(dfm["section"], errors="coerce").dropna().astype(int))
         has_et = bool(sections & {3, 4})
         print(f"  {name}: sections={sorted(sections)} -> {'EXTRA TIME, rebuilding' if has_et else 'skip'}", flush=True)
@@ -106,7 +107,7 @@ def patch_file(path, corrected):
 def main():
     print("Building corrected positions for all WC matches...", flush=True)
     corrected = build_corrected_positions()
-    corrected.to_csv(os.path.join(HERE, "2026-06-18_player_positions_fixed.csv"), index=False)
+    corrected.to_csv(ir.radius_path(os.path.join(HERE, "2026-06-18_player_positions_fixed.csv"), RADIUS), index=False)
     print(f"Corrected positions: {len(corrected)} rows, {corrected['match_id'].nunique()} matches", flush=True)
     for path in CONSUMED:
         print(f"Patching {os.path.basename(path)}", flush=True)

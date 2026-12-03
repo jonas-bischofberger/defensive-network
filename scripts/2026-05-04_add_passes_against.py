@@ -4,12 +4,13 @@ import pandas as pd
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
-FOLDER = "involvement/10/"
+RADIUS = ir.LEGACY_RADIUS  # passes_against does not depend on the radius (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 MATCH_LEVEL_FILE = "2026-04-24_match_level_metrics.csv"
 
-files = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files = ir.list_involvement_files()
 
 rows = []
 for f in files:
@@ -20,7 +21,7 @@ for f in files:
         continue
     print(f"Processing: {file_name}")
 
-    df = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + file_name)
+    df = ir.load_involvement_file(file_name, RADIUS)
 
     match_id = int(df["match_id"].iloc[0])
 
