@@ -34,11 +34,12 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import defensive_network.parse.drive
+import defensive_network.models.involvement_radius as ir
 
-FOLDER       = "involvement/10/"
+RADIUS       = ir.radius_from_env()  # involvement radius in m, e.g. DN_RADIUS=5 (data: Drive involvement_dist/)
 MATCH_FILTER = "fifa-men-s-world-cup-2022"
 HERE         = os.path.dirname(__file__)
-OUTPUT_FILE  = os.path.join(HERE, "2026-06-08_team_zone_metrics.csv")
+OUTPUT_FILE  = ir.radius_path(os.path.join(HERE, "2026-06-08_team_zone_metrics.csv"), RADIUS)
 
 METRICS = ["raw_involvement", "raw_contribution", "raw_fault",
            "valued_involvement", "valued_contribution", "valued_fault"]
@@ -65,7 +66,7 @@ def assign_zone(x_def, scheme):
 
 
 # ── Main loop ──────────────────────────────────────────────────────────────────
-files   = defensive_network.parse.drive.list_files_in_drive_folder(FOLDER)
+files   = ir.list_involvement_files()
 records = []
 sanity  = []   # collect x_def distribution per (match, defending_team) for a symmetry check
 
@@ -73,7 +74,7 @@ for f in files:
     if MATCH_FILTER not in f["name"] or not f["name"].endswith(".parquet"):
         continue
 
-    df = defensive_network.parse.drive.download_parquet_from_drive(FOLDER + f["name"])
+    df = ir.load_involvement_file(f["name"], RADIUS)
     # All scored passes -> includes successful (C) AND unsuccessful (B/D)
     df = df[df["possessionEvents.passOutcomeType"].isin(["C", "B", "D"])].copy()
     df = df.dropna(subset=["x_norm", "defending_team"])

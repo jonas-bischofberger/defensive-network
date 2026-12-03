@@ -76,7 +76,15 @@ def main():
     os.chdir(ROOT)                       # lazy loaders (zone_edges) read relative paths
 
     df_corr = D["process"](D["edge_dfs"]["min"], 1)
-    cols = D["ICC_FAMILY_COLS"]
+    # At very small radii (r=1) some concentration metrics are undefined for most match-teams
+    # (e.g. no contribution edges at all); the WY families drop NaN rows listwise, so such a
+    # column would empty the whole family. Drop columns that are NaN in >10% of match-teams.
+    cols = [c for c in D["ICC_FAMILY_COLS"] if df_corr[c].notna().mean() >= 0.9]
+    dropped = sorted(set(D["ICC_FAMILY_COLS"]) - set(cols))
+    with open(os.path.join(TABLES, "family_dropped.txt"), "w") as fh:
+        fh.write("\n".join(dropped))
+    if dropped:
+        print(f"  dropped from T1/T2 family (>10% NaN): {dropped}", flush=True)
     df_corr.to_csv(os.path.join(TABLES, "df_corr.csv"), index=False)
     print(f"  df_corr {df_corr.shape}", flush=True)
 
@@ -101,6 +109,9 @@ def main():
 
     # Table 3 — pressing-style fingerprint, method "min"
     wy = D["pressing_wy_family"]("min", NPERM["t3"])
+    if wy is None:                       # too few match-teams with edges in every cell (tiny r)
+        print("  T3 skipped: pressing WY family undefined (<6 complete match-teams)", flush=True)
+        wy = {"cells": [], "self": ([], [])}
     rows = []
     for (w, z), p_raw, p_adj in zip(wy["cells"], wy["self"][0], wy["self"][1]):
         # observed within/between cosine only (pressing_style_stats would also run three slow
@@ -109,7 +120,8 @@ def main():
         wi, bw, _, _ = D["_within_between"](D["_cos_sim_matrix"](V), np.array(teams))
         rows.append({"weight": w, "phase": z, "within": wi, "between": bw,
                      "delta": wi - bw, "p": p_raw, "p_WY": p_adj})
-    pd.DataFrame(rows).to_csv(os.path.join(TABLES, "table3.csv"), index=False)
+    pd.DataFrame(rows, columns=["weight", "phase", "within", "between", "delta", "p", "p_WY"]) \
+        .to_csv(os.path.join(TABLES, "table3.csv"), index=False)
     print(f"  T3 done ({time.time() - t0:.0f}s)", flush=True)
 
     # Table 4 — per-phase network strength (Σ zone edge weights, method min) vs outcomes
@@ -120,6 +132,9 @@ def main():
     rows = []
     for mode in ("raw", "zone"):
         wy = D["zone_corr_wy_family"](zstr, "thirds", D["outcomes"], nperm=NPERM["t4"], modes=(mode,))
+        if wy is None:
+            print(f"  T4 {mode} skipped: WY family undefined", flush=True)
+            continue
         for c, r, p, q in zip(wy["cells"], wy["r"], wy["p_perm"], wy["p_WY"]):
             rows.append(dict(zip(["mode", "metric", "zone", "outcome"], c), r=r, p_perm=p, p_WY=q))
     pd.DataFrame(rows).to_csv(os.path.join(TABLES, "table4.csv"), index=False)
@@ -130,6 +145,9 @@ def main():
     for fam, kw in [("reduced18", dict(kinds=("raw",), metrics=(D["STYLE_PREFIX"][0],))), ("full108", {})]:
         wy = D["style_corr_wy_family"](D["zone_raw"], "thirds", D["outcomes"],
                                        fifa=D["fifa_team_rating"], nperm=NPERM["t5"], **kw)
+        if wy is None:
+            print(f"  T5 {fam} skipped: WY family undefined", flush=True)
+            continue
         for c, r, p, q in zip(wy["cells"], wy["r"], wy["p_perm"], wy["p_WY"]):
             rows.append(dict(zip(["control", "kind", "metric", "zone", "outcome"], c),
                              family=fam, r=r, p_perm=p, p_WY=q))

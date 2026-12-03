@@ -209,17 +209,21 @@ def _get_involvement_by_model(
         DISTANCE_TO_PASSER = np.sqrt((PLAYER_POS[:, :, 0] - X_PASSER[:, np.newaxis]) ** 2 + (PLAYER_POS[:, :, 1] - Y_PASSER[:, np.newaxis]) ** 2)  # F x P
         CLIPPED_DISTANCE_TO_PASSER = np.minimum(DISTANCE_TO_PASSER, model_radius)  # F x P
         INVOLVEMENT = 1 - CLIPPED_DISTANCE_TO_PASSER / model_radius  # F x P
+        DISTANCE = DISTANCE_TO_PASSER
     elif model == "circle_receiver":
         DISTANCE_TO_RECEIVER = np.sqrt((PLAYER_POS[:, :, 0] - X_RECEIVER[:, np.newaxis]) ** 2 + (PLAYER_POS[:, :, 1] - Y_RECEIVER[:, np.newaxis]) ** 2)  # F x P
         CLIPPED_DISTANCE_TO_RECEIVER = np.minimum(DISTANCE_TO_RECEIVER, model_radius)  # F x P
         INVOLVEMENT = 1 - CLIPPED_DISTANCE_TO_RECEIVER / model_radius  # F x P
+        DISTANCE = DISTANCE_TO_RECEIVER
     elif model == "circle_circle_rectangle":
         DISTANCE_TO_PASSING_LANE = _distance_point_to_segment(PLAYER_POS[:, :, 0], PLAYER_POS[:, :, 1], X_PASSER[:, np.newaxis], Y_PASSER[:, np.newaxis], X_RECEIVER[:, np.newaxis], Y_RECEIVER[:, np.newaxis])  # F x P
         CLIPPED_DISTANCE_TO_PASSING_LANE = np.minimum(DISTANCE_TO_PASSING_LANE, model_radius)  # F x P
         INVOLVEMENT = 1 - CLIPPED_DISTANCE_TO_PASSING_LANE / model_radius  # F x P
+        DISTANCE = DISTANCE_TO_PASSING_LANE
     elif model == "intercepter":
         IS_INTERCEPTER = INTERCEPTER[:, np.newaxis] == players[np.newaxis, :]  # F x P
         INVOLVEMENT = IS_INTERCEPTER.astype(float)  # F x P
+        DISTANCE = np.full(INVOLVEMENT.shape, np.nan)  # radius-independent model, no distance
     else:
         raise ValueError(f"Unknown model: {model}")
 
@@ -227,6 +231,9 @@ def _get_involvement_by_model(
     INVOLVEMENT[~IS_DEFENDER] = None
 
     df_involvement = pd.DataFrame(INVOLVEMENT.flatten(), columns=["raw_involvement"])
+    # Unclipped distance (m) the involvement was derived from; lets any other radius be
+    # recomputed without tracking data (see defensive_network.models.involvement_radius).
+    df_involvement["distance"] = np.asarray(DISTANCE, dtype=float).flatten()
     F = INVOLVEMENT.shape[0]
     P = INVOLVEMENT.shape[1]
     df_involvement["defender_id"] = list(players) * F  # P x F

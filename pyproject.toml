@@ -25,7 +25,7 @@ dependencies = [
     "numpy",
     "opencv-python",
     "openpyxl",
-    "pandas",
+    "pandas<3",  # accessible_space breaks on pandas 3 Arrow-backed strings
     "pandera[pandas]",
     "patsy",
     "pingouin",

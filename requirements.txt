@@ -13,7 +13,7 @@ networkx
 numpy
 opencv-python
 openpyxl
-pandas
+pandas<3
 pandera[pandas]
 patsy
 pingouin
