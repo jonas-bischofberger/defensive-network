@@ -1,0 +1,12 @@
+metric,η²,n,teams,floor,p,sig,q
+block_line_height,0.519,128,32,0.242,0.0005,**,0.0028
+block_x_spread,0.457,128,32,0.246,0.0005,**,0.0028
+block_area,0.395,128,32,0.245,0.006,*,0.022
+block_aspect,0.376,128,32,0.247,0.01,*,0.0275
+raw_involvement,0.345,128,32,0.245,0.039,ns,0.0858
+block_y_spread,0.323,128,32,0.244,0.071,ns,0.1302
+raw_involvement_centralization_weighted,0.321,128,32,0.245,0.0925,ns,0.1454
+valued_involvement_centralization_weighted,0.294,128,32,0.245,0.1909,ns,0.2486
+valued_involvement,0.288,128,32,0.245,0.2034,ns,0.2486
+raw_involvement_gini,0.274,128,32,0.243,0.2709,ns,0.298
+valued_involvement_gini,0.167,128,32,0.244,0.9265,ns,0.9265
