@@ -2,6 +2,7 @@ import os
 import io
 import time
 
+import google.auth.exceptions
 import googleapiclient.errors
 import pandas as pd
 import streamlit
@@ -26,22 +27,37 @@ CLIENT_SECRETS_FPATH = os.path.join(os.path.dirname(__file__), "../../secrets/cl
 # CLIENT_SECRETS_FPATH = "secrets/client_secret_228954729014-58299oavv1ekhiiejqbu0u0q03hbabh3.apps.googleusercontent.com.json"
 
 
+_CREDS = None  # verified credentials of this process
+
+
 def _authenticate():
+    """Google credentials; opens the browser login if there is no token or it was revoked/expired.
+
+    The stored refresh token is verified once per process (a locally "valid" access token can already be
+    revoked server-side), afterwards the cached credentials are reused.
+    """
+    global _CREDS
+    if _CREDS is not None and _CREDS.valid:
+        return _CREDS
     creds = None
     # token.json stores user access/refresh tokens.
     if os.path.exists(TOKEN_FPATH):
         creds = Credentials.from_authorized_user_file(TOKEN_FPATH, SCOPES)
+    if creds and creds.refresh_token:
+        try:
+            creds.refresh(Request())
+        except google.auth.exceptions.RefreshError as e:  # revoked/expired refresh token -> log in again
+            print(f"Stored Google token no longer valid ({e.args[0] if e.args else e}), opening browser login...")
+            creds = None
     if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            x = Request()
-            creds.refresh(x)
-        else:
-            # flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
-            flow = InstalledAppFlow.from_client_secrets_file(CLIENT_SECRETS_FPATH, SCOPES)
-            creds = flow.run_local_server(port=0)
-        # Save credentials for future use
-        with open(TOKEN_FPATH, 'w') as token:
-            token.write(creds.to_json())
+        # flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
+        flow = InstalledAppFlow.from_client_secrets_file(CLIENT_SECRETS_FPATH, SCOPES)
+        creds = flow.run_local_server(port=0)
+    # Save credentials for future use
+    os.makedirs(os.path.dirname(TOKEN_FPATH), exist_ok=True)
+    with open(TOKEN_FPATH, 'w') as token:
+        token.write(creds.to_json())
+    _CREDS = creds
     return creds
 
 
