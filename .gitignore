@@ -15,5 +15,6 @@ dist/
 __pycache__/
 fonts/
 how-to-amend
-secrets/
+secrets/*
+!secrets/README.md
 pff/
