@@ -19,3 +19,8 @@ secrets/*
 !secrets/README.md
 pff/
 token.json
+
+# local-only: manuscripts and regenerable radius intermediates
+papers/
+scripts/results/r[0-9]*/
+scripts/results/repro/r*/scripts/
