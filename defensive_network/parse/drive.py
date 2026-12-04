@@ -19,8 +19,6 @@ import socket
 # If modifying scopes, delete token.json to re-authenticate
 SCOPES = ['https://www.googleapis.com/auth/drive.file']
 ROOT_FOLDER_ID = "1RUB3vrYA3GwQSCgKao9IAZHxr4TTKeq3"  # folder "data" in jb univie drive
-CLIENT_ID = "228954729014-58299oavv1ekhiiejqbu0u0q03hbabh3.apps.googleusercontent.com"
-CLIENT_SECRET = "REMOVED"
 
 TOKEN_FPATH = os.path.join(os.path.dirname(__file__), "../../secrets/token.json")
 CLIENT_SECRETS_FPATH = os.path.join(os.path.dirname(__file__), "../../secrets/client_secret_228954729014-58299oavv1ekhiiejqbu0u0q03hbabh3.apps.googleusercontent.com.json")
