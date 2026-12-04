@@ -18,3 +18,4 @@ how-to-amend
 secrets/*
 !secrets/README.md
 pff/
+token.json
